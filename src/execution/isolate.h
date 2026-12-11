@@ -2449,6 +2449,20 @@ class V8_EXPORT_PRIVATE Isolate final : private HiddenFactory {
   SimulatorData* simulator_data() { return simulator_data_; }
 #endif
 
+  // See v8::Isolate::SecondaryStackScope.
+  void EnterSecondaryStack(v8::Isolate::SecondaryStackScope* scope);
+  void ExitSecondaryStack(v8::Isolate::SecondaryStackScope* scope);
+  bool IsOnSecondaryStack() const {
+    return thread_local_top()->secondary_stack_scope_ != nullptr;
+  }
+  // The start of the stack the current thread runs on if it is a secondary
+  // stack, and kNullAddress otherwise.
+  Address SecondaryStackStart() const;
+  // Whether {address} is in a more recently pushed part of the current
+  // thread's stacks than {other}. Without secondary stacks this is
+  // {address < other}.
+  bool IsNewerOnStack(Address address, Address other) const;
+
 #if V8_ENABLE_WEBASSEMBLY
   bool IsOnCentralStack();
   std::vector<std::unique_ptr<wasm::StackMemory>>& wasm_stacks() {

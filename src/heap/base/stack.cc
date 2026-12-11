@@ -163,6 +163,10 @@ void Stack::IteratePointersForTesting(StackVisitor* visitor) {
 
 void Stack::IteratePointersUntilMarker(StackVisitor* visitor) const {
   IteratePointersInSegment(visitor, current_segment_);
+  for (const Segment& segment : suspended_segments_) {
+    SuspendTagCheckingScope s;
+    IteratePointersInStack(visitor, segment);
+  }
 }
 
 void Stack::IteratePointersFromAddressUntilMarker(StackVisitor* visitor,

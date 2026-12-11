@@ -168,7 +168,8 @@ RUNTIME_FUNCTION(Runtime_DebugBreakAtEntry) {
   // the call to the debug target came from API. Do not break for the latter.
   it.Advance();
   if (!it.done() &&
-      it.frame()->fp() < isolate->thread_local_top()->last_api_entry_) {
+      isolate->IsNewerOnStack(it.frame()->fp(),
+                              isolate->thread_local_top()->last_api_entry_)) {
     isolate->debug()->Break(it.frame(), function);
   }
 

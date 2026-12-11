@@ -6227,18 +6227,48 @@ void Heap::SetStackStart() {
   // deserialization process), we don't need to set the stack start.
   if (main_thread_local_heap_ == nullptr) return;
 
+  const v8::Isolate::SecondaryStackScope* innermost_scope =
+      isolate_->thread_local_top()->secondary_stack_scope_;
+  const v8::Isolate::SecondaryStackScope* outermost_scope = innermost_scope;
+  while (outermost_scope != nullptr && outermost_scope->previous_ != nullptr) {
+    outermost_scope = outermost_scope->previous_;
+  }
+  uintptr_t thread_stack_position =
+      outermost_scope != nullptr
+          ? outermost_scope->suspended_stack_position_
+          : static_cast<uintptr_t>(GetCurrentStackPosition());
+
   void* actual_stack_start = v8::base::Stack::GetStackStart();
+  const void* thread_stack_start = actual_stack_start;
 
   // Because of v8::Locker an isolate might be migrated between threads. In such
   // situations the provided stack start marker should only be used on the right
   // thread.
   if (stack_start_marker_ && actual_stack_start >= stack_start_marker_ &&
       reinterpret_cast<uintptr_t>(stack_start_marker_) >=
-          static_cast<uintptr_t>(GetCurrentStackPosition())) {
-    stack().SetStackStart(stack_start_marker_);
-  } else {
-    stack().SetStackStart(actual_stack_start);
+          thread_stack_position) {
+    thread_stack_start = stack_start_marker_;
   }
+
+  // The stacks the current thread switched away from are still in use from
+  // the position at which it left them.
+  ::heap::base::Stack& current_stack = stack();
+  current_stack.ClearSuspendedSegments();
+  for (const v8::Isolate::SecondaryStackScope* scope = innermost_scope;
+       scope != nullptr; scope = scope->previous_) {
+    const void* suspended_stack_start =
+        scope->previous_ != nullptr
+            ? reinterpret_cast<const void*>(scope->previous_->stack_start_)
+            : thread_stack_start;
+    current_stack.AddSuspendedSegment(
+        suspended_stack_start,
+        reinterpret_cast<const void*>(scope->suspended_stack_position_));
+  }
+
+  current_stack.SetStackStart(
+      innermost_scope != nullptr
+          ? reinterpret_cast<const void*>(innermost_scope->stack_start_)
+          : thread_stack_start);
 }
 
 ::heap::base::Stack& Heap::stack() {
@@ -7842,10 +7872,9 @@ ConservativePinningScope::ConservativePinningScope(Heap* heap) : heap_(heap) {
   // frame layouts). In such cases, we scan the stack either from the last
   // c_entry_fp or the whole stack.
   const Address c_entry_fp = *heap_->isolate()->c_entry_fp_address();
-  const void* frame_address =
-      (c_entry_fp == kNullAddress)
-          ? static_cast<void*>(v8::base::Stack::GetStackStart())
-          : reinterpret_cast<const void*>(c_entry_fp);
+  const void* frame_address = (c_entry_fp == kNullAddress)
+                                  ? heap_->stack().stack_start()
+                                  : reinterpret_cast<const void*>(c_entry_fp);
   // The stack segment covered by this scope should include the scope itself.
   DCHECK_NOT_NULL(frame_address);
   DCHECK_LE(this, frame_address);

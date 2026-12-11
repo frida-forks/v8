@@ -3513,7 +3513,9 @@ Isolate::CatchType PredictExceptionCatchAtFrame(
           !iterator.isolate()->try_catch_handler()->IsVerbose() &&
           !Isolate::IsInternalTryCatch(
               iterator.isolate()->try_catch_handler())) {
-        if (entry_handler == kNullAddress || entry_handler > external_handler) {
+        if (entry_handler == kNullAddress ||
+            iterator.isolate()->IsNewerOnStack(external_handler,
+                                               entry_handler)) {
           return Isolate::CAUGHT_BY_EXTERNAL;
         }
       }
@@ -3788,7 +3790,7 @@ Isolate::ExceptionHandlerType Isolate::TopExceptionHandlerType(
   // chance to set proper v8::TryCatch later.
   DCHECK_NE(kNullAddress, external_handler);
   DCHECK_NE(kNullAddress, js_handler);
-  if (external_handler < js_handler) {
+  if (IsNewerOnStack(external_handler, js_handler)) {
     return ExceptionHandlerType::kExternalTryCatch;
   }
   return ExceptionHandlerType::kJavaScriptHandler;
@@ -4535,8 +4537,52 @@ void Isolate::IterateRegistersAndStackOfSimulator(
   SimulatorStack::IterateRegistersAndStack(isolate, visitor);
 }
 
+void Isolate::EnterSecondaryStack(v8::Isolate::SecondaryStackScope* scope) {
+  ThreadLocalTop* top = thread_local_top();
+  scope->previous_ = top->secondary_stack_scope_;
+  top->secondary_stack_scope_ = scope;
+  heap()->SetStackStart();
+}
+
+void Isolate::ExitSecondaryStack(v8::Isolate::SecondaryStackScope* scope) {
+  ThreadLocalTop* top = thread_local_top();
+  CHECK_EQ(top->secondary_stack_scope_, scope);
+  top->secondary_stack_scope_ = scope->previous_;
+  heap()->SetStackStart();
+}
+
+Address Isolate::SecondaryStackStart() const {
+  const v8::Isolate::SecondaryStackScope* scope =
+      thread_local_top()->secondary_stack_scope_;
+  return scope != nullptr ? scope->stack_start_ : kNullAddress;
+}
+
+bool Isolate::IsNewerOnStack(Address address, Address other) const {
+  const v8::Isolate::SecondaryStackScope* scope =
+      thread_local_top()->secondary_stack_scope_;
+  if (scope == nullptr) return address < other;
+  Address used_part_end = scope->stack_end_;
+  for (; scope != nullptr; scope = scope->previous_) {
+    Address start = scope->stack_start_;
+    bool address_inside = used_part_end <= address && address < start;
+    bool other_inside = used_part_end <= other && other < start;
+    if (address_inside && other_inside) return address < other;
+    if (address_inside || other_inside) return address_inside;
+    used_part_end = scope->suspended_stack_position_;
+  }
+  return address < other;
+}
+
 #if V8_ENABLE_WEBASSEMBLY
 bool Isolate::IsOnCentralStack(Address addr) {
+#if !USE_SIMULATOR
+  // On a secondary stack provided by the embedder, that stack takes the role
+  // of the central stack.
+  if (const v8::Isolate::SecondaryStackScope* scope =
+          thread_local_top()->secondary_stack_scope_) {
+    return scope->stack_end_ < addr && addr <= scope->stack_start_;
+  }
+#endif
   auto stack = SimulatorStack::GetCentralStackView(this);
   Address stack_top = reinterpret_cast<Address>(stack.begin());
 #if !USE_SIMULATOR
@@ -5551,7 +5597,8 @@ void Isolate::NotifyExceptionPropagationCallback() {
   }
   if (it.done() ||
       (ext_callback_scope &&
-       ext_callback_scope->JSStackComparableAddress() < it.frame()->fp())) {
+       IsNewerOnStack(ext_callback_scope->JSStackComparableAddress(),
+                      it.frame()->fp()))) {
     // There were no crossings of "C++ -> JS" boundary at all or they happened
     // earlier than the last crossing of the  "C++ -> Api callback" boundary.
     // In this case all the data about Api callback is available in the

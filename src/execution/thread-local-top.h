@@ -8,6 +8,7 @@
 #include "include/v8-callbacks.h"
 #include "include/v8-context.h"
 #include "include/v8-exception.h"
+#include "include/v8-isolate.h"
 #include "include/v8-unwinder.h"
 #include "src/common/globals.h"
 #include "src/execution/thread-id.h"
@@ -30,7 +31,7 @@ class ThreadLocalTop {
   // TODO(all): This is not particularly beautiful. We should probably
   // refactor this to really consist of just Addresses and 32-bit
   // integer fields.
-  static constexpr uint32_t kSizeInBytes = 28 * kSystemPointerSize;
+  static constexpr uint32_t kSizeInBytes = 29 * kSystemPointerSize;
 
   // Does early low-level initialization that does not depend on the
   // isolate being present.
@@ -200,6 +201,9 @@ class ThreadLocalTop {
   // to use for switching from secondary stacks.
   Address central_stack_sp_;
   Address central_stack_limit_;
+
+  // The innermost v8::Isolate::SecondaryStackScope of this thread, if any.
+  v8::Isolate::SecondaryStackScope* secondary_stack_scope_;
 };
 
 static_assert(ThreadLocalTop::kSizeInBytes == sizeof(ThreadLocalTop));

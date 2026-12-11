@@ -268,6 +268,16 @@ bool TickSample::GetStackSample(Isolate* v8_isolate, RegisterState* regs,
     js_entry_sp = stack->base();
   }
 #endif
+#if !defined(USE_SIMULATOR)
+  // On a secondary stack provided by the embedder, bound the frame iteration
+  // by that stack if JavaScript was entered on a stack switched away from.
+  if (i::Address stack_start = isolate->SecondaryStackStart()) {
+    i::Address sp = reinterpret_cast<i::Address>(regs->sp);
+    if (js_entry_sp < sp || js_entry_sp > stack_start) {
+      js_entry_sp = stack_start;
+    }
+  }
+#endif
 
 #if defined(USE_SIMULATOR)
   if (use_simulator_reg_state) {
@@ -301,7 +311,8 @@ bool TickSample::GetStackSample(Isolate* v8_isolate, RegisterState* regs,
   // If there is a handler on top of the external callback scope then
   // we have already entered JavaScript again and the external callback
   // is not the top function.
-  if (scope && scope->JSStackComparableAddress() < handler) {
+  if (scope &&
+      isolate->IsNewerOnStack(scope->JSStackComparableAddress(), handler)) {
     i::Address* external_callback_entry_ptr =
         scope->callback_entrypoint_address();
     sample_info->external_callback_entry =

@@ -46,6 +46,8 @@ class ScriptOrModule;
 class SharedArrayBuffer;
 
 namespace internal {
+class Heap;
+class Isolate;
 class MicrotaskQueue;
 class ThreadLocalTop;
 }  // namespace internal
@@ -400,6 +402,44 @@ class V8_EXPORT Isolate {
 
    private:
     Isolate* const v8_isolate_;
+  };
+
+  /**
+   * Stack-allocated class which tells V8 that the current thread has switched
+   * to a stack other than the one it was running on, for example one provided
+   * by a binary instrumentation engine, and that it stays on that stack for
+   * the lifetime of the scope. The scope must be created on the new stack,
+   * with the isolate locked and entered by the current thread.
+   *
+   * \param stack_start The highest address of the new stack, exclusive.
+   * \param stack_end The lowest usable address of the new stack.
+   * \param suspended_stack_position The stack pointer of the stack that was
+   *     switched away from. Its part between this position and its start is
+   *     still in use, and the garbage collector keeps scanning it.
+   *
+   * Scopes nest, including on the same stack. They do not change the stack
+   * limit: use SetStackLimit() after entering and after leaving a scope.
+   */
+  class V8_EXPORT V8_NODISCARD SecondaryStackScope {
+   public:
+    SecondaryStackScope(Isolate* isolate, const void* stack_start,
+                        const void* stack_end,
+                        const void* suspended_stack_position);
+    ~SecondaryStackScope();
+
+    // Prevent copying of Scope objects.
+    SecondaryStackScope(const SecondaryStackScope&) = delete;
+    SecondaryStackScope& operator=(const SecondaryStackScope&) = delete;
+
+   private:
+    friend class internal::Heap;
+    friend class internal::Isolate;
+
+    internal::Isolate* const i_isolate_;
+    const uintptr_t stack_start_;
+    const uintptr_t stack_end_;
+    const uintptr_t suspended_stack_position_;
+    SecondaryStackScope* previous_;
   };
 
   /**

@@ -10440,6 +10440,25 @@ int Isolate::GetStackTraceLimit() {
   return stack_trace_limit;
 }
 
+Isolate::SecondaryStackScope::SecondaryStackScope(
+    Isolate* v8_isolate, const void* stack_start, const void* stack_end,
+    const void* suspended_stack_position)
+    : i_isolate_(reinterpret_cast<i::Isolate*>(v8_isolate)),
+      stack_start_(reinterpret_cast<uintptr_t>(stack_start)),
+      stack_end_(reinterpret_cast<uintptr_t>(stack_end)),
+      suspended_stack_position_(
+          reinterpret_cast<uintptr_t>(suspended_stack_position)),
+      previous_(nullptr) {
+  DCHECK_LT(stack_end_, stack_start_);
+  DCHECK_LE(stack_end_, i::GetCurrentStackPosition());
+  DCHECK_LT(i::GetCurrentStackPosition(), stack_start_);
+  i_isolate_->EnterSecondaryStack(this);
+}
+
+Isolate::SecondaryStackScope::~SecondaryStackScope() {
+  i_isolate_->ExitSecondaryStack(this);
+}
+
 Isolate::DisallowJavascriptExecutionScope::DisallowJavascriptExecutionScope(
     Isolate* v8_isolate,
     Isolate::DisallowJavascriptExecutionScope::OnFailure on_failure)
@@ -10986,7 +11005,9 @@ void Isolate::SetStackLimit(uintptr_t stack_limit) {
   i::Isolate* i_isolate = reinterpret_cast<i::Isolate*>(this);
   CHECK(stack_limit);
   i_isolate->stack_guard()->SetStackLimit(stack_limit);
-  i_isolate->SetStackSize(base::Stack::GetStackStart() - stack_limit);
+  if (!i_isolate->IsOnSecondaryStack()) {
+    i_isolate->SetStackSize(base::Stack::GetStackStart() - stack_limit);
+  }
 }
 
 void Isolate::GetCodeRange(void** start, size_t* length_in_bytes) {

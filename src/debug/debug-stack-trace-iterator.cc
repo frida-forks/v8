@@ -232,7 +232,8 @@ bool DebugStackTraceIterator::CanBeRestarted() const {
   // frames are safe to terminate (via the CallDepthScope chain), we don't know
   // if embedder frames would cancel the termination effectively breaking
   // restart frame.
-  if (isolate_->thread_local_top()->last_api_entry_ < frame->fp()) {
+  if (isolate_->IsNewerOnStack(isolate_->thread_local_top()->last_api_entry_,
+                               frame->fp())) {
     return false;
   }
 

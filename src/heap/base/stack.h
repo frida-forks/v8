@@ -47,6 +47,14 @@ class V8_EXPORT_PRIVATE Stack final {
 
   const void* stack_start() const { return current_segment_.start; }
 
+  // Segments of stacks that the current thread switched away from and that
+  // are still in use, from `top` to `start`. They are scanned along with the
+  // current segment.
+  void ClearSuspendedSegments() { suspended_segments_.clear(); }
+  void AddSuspendedSegment(const void* start, const void* top) {
+    suspended_segments_.emplace_back(start, top);
+  }
+
   // Returns true if |slot| is part of the stack and false otherwise.
   // It is a static method, ignoring the set stack start and marker, but it
   // considers the ASAN stack and SafeStack.
@@ -221,6 +229,7 @@ class V8_EXPORT_PRIVATE Stack final {
   void IteratePointersInSegment(StackVisitor* visitor, Segment segment) const;
 
   Segment current_segment_;
+  std::vector<Segment> suspended_segments_;
 
   mutable v8::base::Mutex lock_;
   std::map<ThreadId, Segment> background_stacks_;
