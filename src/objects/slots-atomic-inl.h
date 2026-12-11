@@ -92,7 +92,9 @@ class AtomicSlot : public SlotBase<AtomicSlot, Tagged_t> {
   friend void swap(Reference lhs, Reference rhs) { lhs.swap(rhs); }
 
   friend difference_type operator-(AtomicSlot a, AtomicSlot b) {
-    return static_cast<int>(a.address() - b.address()) / kTaggedSize;
+    return static_cast<difference_type>(
+        static_cast<intptr_t>(a.address() - b.address()) /
+        static_cast<intptr_t>(kTaggedSize));
   }
 };
 
