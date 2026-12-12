@@ -1567,9 +1567,9 @@ class IndexedReferencesExtractor : public ObjectVisitorWithCageBases {
   template <typename TIsolateOrCageBase, typename TSlot>
   V8_INLINE void VisitSlotImpl(TIsolateOrCageBase isolate_or_cage_base,
                                TSlot slot) {
-    int field_index =
-        static_cast<int>(slot.address() - parent_start_.address()) /
-        TSlot::kSlotDataSize;
+    int field_index = static_cast<int>(
+        static_cast<intptr_t>(slot.address() - parent_start_.address()) /
+        static_cast<intptr_t>(TSlot::kSlotDataSize));
 #ifdef V8_TARGET_BIG_ENDIAN
     field_index += AdjustEmbedderFieldIndex(parent_obj_, field_index);
 #endif
